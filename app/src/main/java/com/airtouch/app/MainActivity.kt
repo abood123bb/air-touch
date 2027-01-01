@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
    val base=BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build()
    val opts=HandLandmarker.HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.LIVE_STREAM).setNumHands(1)
     .setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.55f).setMinTrackingConfidence(0.55f)
-    .setResultListener { result, _ -> handleResult(result) }
+    .setResultListener { result, inputImage -> try { handleResult(result) } finally { inputImage.close() } }
     .setErrorListener { e -> runOnUiThread { status.text="خطأ بالتعرّف: ${e.message}" } }.build()
    landmarker=HandLandmarker.createFromOptions(this,opts)
    runOnUiThread { status.text="جاهز — شغّل التتبّع وخلّي يدك واضحة" }
@@ -85,12 +85,33 @@ class MainActivity : AppCompatActivity() {
    analysis.setAnalyzer(executor) { image ->
     try {
      if(tracking && landmarker!=null) {
+      val plane=image.planes[0]
+      val source=plane.buffer
+      val rowStride=plane.rowStride
+      val pixelStride=plane.pixelStride
+      val packed=java.nio.ByteBuffer.allocateDirect(image.width*image.height*4)
+      val row=ByteArray(rowStride)
+      for(y in 0 until image.height) {
+       source.position(y*rowStride)
+       source.get(row,0,rowStride.coerceAtMost(source.limit()-y*rowStride))
+       for(x in 0 until image.width) {
+        val offset=x*pixelStride
+        packed.put(row[offset]); packed.put(row[offset+1]); packed.put(row[offset+2]); packed.put(row[offset+3])
+       }
+      }
+      packed.rewind()
       val bmp=Bitmap.createBitmap(image.width,image.height,Bitmap.Config.ARGB_8888)
-      image.planes[0].buffer.rewind(); bmp.copyPixelsFromBuffer(image.planes[0].buffer)
+      bmp.copyPixelsFromBuffer(packed)
       val matrix=Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()); postScale(-1f,1f) }
       val rotated=Bitmap.createBitmap(bmp,0,0,bmp.width,bmp.height,matrix,true)
-      if(rotated!==bmp) bmp.recycle()
-      landmarker?.detectAsync(BitmapImageBuilder(rotated).build(),System.currentTimeMillis()); rotated.recycle()
+      bmp.recycle()
+      val mpImage=BitmapImageBuilder(rotated).build()
+      try {
+       landmarker?.detectAsync(mpImage,System.currentTimeMillis())
+      } catch(e:Exception) {
+       mpImage.close()
+       throw e
+      }
      }
     } catch(_:Exception) { } finally { image.close() }
    }
