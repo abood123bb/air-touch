@@ -1,0 +1,4 @@
+<resources>
+ <string name="app_name">AIR TOUCH</string>
+ <string name="air_touch_accessibility_description">تنفيذ النقرات التي يطلبها المستخدم عبر إيماءات اليد أمام الكاميرا. لا يقرأ محتوى الشاشة.</string>
+</resources>
